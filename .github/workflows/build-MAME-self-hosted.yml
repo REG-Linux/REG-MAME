@@ -29,7 +29,7 @@ jobs:
         # target below is just a representative board for that CPU. 32-bit
         # boards are absent on purpose - BR2_ARCH_IS_64 gates the prebuilt, so
         # they take lr-mame2010 instead and never look for a tarball.
-        cpu: [cortex_a35, cortex_a53, cortex_a55, cortex_a57, cortex_a72, cortex_a72_a53, cortex_a73_a53, cortex_a75_a55, cortex_a76, cortex_a76_a55, cortex_x3, riscv, riscv_rvv, x86_64, x86_64_v3, saphira]
+        cpu: [cortex_a35, cortex_a53, cortex_a55, cortex_a72, cortex_a72_a53, cortex_a73_a53, cortex_a75_a55, cortex_a76, cortex_a76_a55, cortex_x3, riscv, riscv_rvv, x86_64, x86_64_v3, saphira]
         include:
           # also covers s9gen4
           - target: rk3326
@@ -37,11 +37,10 @@ jobs:
           # also covers a133, bcm2837, h700, rk3328, s905, s905gen2, sun50i
           - target: h616
             cpu: cortex_a53
-          # also covers odroidc5, s905gen3, t527
-          - target: rk3568
+          # builder = prebuilt-builders.txt in REG-WIP: the oldest GCC of
+          # the flavour (s905gen3 is GCC 14; rk3568 is GCC 16)
+          - target: s905gen3
             cpu: cortex_a55
-          - target: l4t
-            cpu: cortex_a57
           - target: bcm2711
             cpu: cortex_a72
           # also covers rk3576, rk3576-bsp, rk3576-mainline
@@ -50,7 +49,8 @@ jobs:
           # also covers a3gen2, sm6115
           - target: s922x
             cpu: cortex_a73_a53
-          - target: sdm845
+          # sdm845 is GCC 16, ums512 GCC 14 like the other a75_a55 boards
+          - target: ums512
             cpu: cortex_a75_a55
           - target: bcm2712
             cpu: cortex_a76
@@ -62,7 +62,7 @@ jobs:
           # also covers th1520
           - target: jh7110
             cpu: riscv
-          # k1/k3 build with RVV (-march=rv64imafdv -mno-relax), so they cannot
+          # k1/k3 build with RVV (board -march, -mno-relax), so they cannot
           # share the jh7110 tarball
           - target: k1
             cpu: riscv_rvv
@@ -102,11 +102,14 @@ jobs:
           CUSTOM_DIR=${{ github.workspace }}/custom BUILDROOT_DIR=${{ github.workspace }}/buildroot ${{ github.workspace }}/scripts/buildroot/mergeToBR.sh
           
           # Version
-          mameversion="$(sed -nE 's/.*gm([0-9]{4}).*/\1/p' package/emulators/mame/mame.mk)"
+          # Tag = GroovyMAME version without "gm" (0289sr222f): one MAME release
+          # gets several Switchres revisions, and a 4-digit tag made the
+          # skip-if-released check below reuse the old revision's bundles.
+          mameversion="$(sed -nE 's/^MAME_VERSION[[:space:]]*=[[:space:]]*gm([0-9]{4}[a-z0-9]*)[[:space:]]*$/\1/p' package/emulators/mame/mame.mk)"
           lrmameversion="$(sed -nE 's/.*lrmame([0-9]{4}).*/\1/p' package/emulators/libretro/libretro-mame/libretro-mame.mk)"
           echo "mameversion=${mameversion}"
           echo "lrmameversion=${lrmameversion}"
-          { [ -z "$mameversion" ] || [ -z "$lrmameversion" ] || [ "$mameversion" != "$lrmameversion" ]; } && { echo "Version not detected or mismatched."; exit 1; }
+          { [ -z "$mameversion" ] || [ -z "$lrmameversion" ] || [ "${mameversion%%sr*}" != "$lrmameversion" ]; } && { echo "Version not detected or mismatched."; exit 1; }
           echo "mameversion=${mameversion}" >> "$GITHUB_OUTPUT"
           
           # Check if already released and avoid compiling again
@@ -202,7 +205,7 @@ jobs:
             echo "No new tarballs were built; nothing to release."
             exit 0
           fi
-          mameversion="$(basename "${files[0]}" | sed -nE 's/^reglinux-mame-([0-9]{4})-.*\.tar\.xz$/\1/p')"
+          mameversion="$(basename "${files[0]}" | sed -nE 's/^reglinux-mame-([0-9]{4}[a-z0-9]*)-[a-z].*\.tar\.xz$/\1/p')"
           if [ -z "$mameversion" ]; then
             echo "Could not parse MAME version from ${files[0]}"
             exit 1
@@ -262,4 +265,4 @@ jobs:
                 || echo "::warning::could not delete release ${tag}"
             done
           }
-          prune '^[0-9]{4}$'
+          prune '^[0-9]{4}([a-z0-9]*)?$'
